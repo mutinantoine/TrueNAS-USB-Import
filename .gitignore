@@ -1,0 +1,11 @@
+# macOS Finder junk
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Your real deployment config — contains your actual dataset paths and
+# user IDs. Keep docker-compose.example.yml in the repo instead; copy it
+# to docker-compose.truenas.yml locally and fill in your own values.
+docker-compose.truenas.yml

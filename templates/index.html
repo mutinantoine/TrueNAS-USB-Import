@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>USB / SD Import</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #14161a; color: #eaeaea; margin: 0; padding: 24px;
+    max-width: 720px; margin-inline: auto;
+  }
+  h1 { font-size: 22px; margin: 0 0 20px; }
+
+  button {
+    background: #3b7dd8; color: white; border: none; border-radius: 8px;
+    padding: 10px 16px; font-size: 14px; cursor: pointer; margin: 4px 0;
+    transition: background 0.15s ease, transform 0.1s ease;
+  }
+  button:hover:not(:disabled) { background: #4c8ae2; }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { background: #2e3138; color: #6b7076; cursor: default; }
+  button.secondary { background: #2a2d33; }
+  button.secondary:hover:not(:disabled) { background: #34383f; }
+  button.small { padding: 6px 10px; font-size: 12px; }
+  button.mounted-btn { background: #1f4028; color: #8fe39b; cursor: default; }
+  button.mounted-btn:hover { background: #1f4028; }
+
+  .card {
+    background: #1d2025; border-radius: 12px; padding: 18px; margin: 12px 0;
+    border: 1px solid #2a2d33; animation: fadeIn 0.25s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes popIn { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.1); } 100% { transform: scale(1); opacity: 1; } }
+
+  .scan-header {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; flex-wrap: wrap; margin: -4px 0 22px;
+  }
+  .scan-header button { margin: 0; }
+  .toggle-all { font-size: 12px; color: #9aa0a6; display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .toggle-all input { cursor: pointer; }
+
+  /* A physical drive is a panel; the volumes on it sit inside it. */
+  .drive-card {
+    background: #212429; border: 1px solid #33373e; border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.35);
+    margin-bottom: 12px; overflow: hidden; animation: fadeIn 0.25s ease;
+  }
+  .drive-card:last-child { margin-bottom: 0; }
+  .drive-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    padding: 10px 14px; background: #191c21; border-bottom: 1px solid #2f333a;
+  }
+  .drive-name {
+    font-size: 12.5px; font-weight: 600; color: #cfd4da;
+    text-transform: uppercase; letter-spacing: 0.04em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .drive-meta { font-size: 11.5px; color: #7d838c; white-space: nowrap; }
+
+  .volume-row {
+    display: flex; align-items: center; gap: 14px; padding: 13px 14px;
+    border-bottom: 1px solid #2a2d33; transition: background 0.15s ease;
+  }
+  .volume-row:last-child { border-bottom: none; }
+  .volume-row.is-mounted { background: #16241a; box-shadow: inset 3px 0 0 #4e9160; }
+  .volume-row.is-ejected { background: #16241a; box-shadow: inset 3px 0 0 #4e9160; }
+  .ejected-tag { font-size: 11.5px; color: #8fe39b; }
+  .device-body { flex: 1 1 auto; min-width: 0; }
+  .device-name {
+    font-size: 15px; font-weight: 600; margin-bottom: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .volume-row > button { flex: 0 0 auto; }
+  .cap-bar {
+    height: 5px; background: #2a2d33; border-radius: 3px; overflow: hidden;
+    margin: 6px 0 4px; max-width: 260px;
+  }
+  .cap-fill { height: 100%; background: #5a8fd8; border-radius: 3px; transition: width 0.3s ease; }
+  .cap-fill.high { background: #d8a13b; }
+  .cap-fill.full { background: #d86b5a; }
+  .cap-text { font-size: 11.5px; color: #8a919b; }
+  .dest-free { font-size: 11.5px; color: #8a919b; margin: -8px 0 12px; }
+  .dest-free.tight { color: #d8a13b; }
+
+  select, input[type=text] {
+    width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #3a3d42;
+    background: #14161a; color: #eaeaea; font-size: 14px; margin: 6px 0 14px;
+  }
+  select:focus, input[type=text]:focus { outline: none; border-color: #3b7dd8; }
+
+  .path-trail {
+    font-family: "SF Mono", Menlo, monospace; font-size: 12.5px; margin-bottom: 12px;
+    color: #9aa0a6; line-height: 1.7; background: #14161a; border: 1px solid #2a2d33;
+    border-radius: 6px; padding: 8px 10px; word-break: break-all;
+  }
+  .crumb { cursor: pointer; color: #6fa3e8; }
+  .crumb:hover { text-decoration: underline; }
+  .crumb.current { color: #eaeaea; font-weight: 600; cursor: default; }
+  .crumb.current:hover { text-decoration: none; }
+  .crumb-sep { color: #4a4e56; }
+
+  .selection-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 6px; flex-wrap: nowrap; gap: 12px;
+  }
+  /* Its own line with a reserved height, so the list below never shifts
+     as the text grows, shrinks, or disappears. */
+  .selection-summary {
+    min-height: 20px; line-height: 20px; margin-bottom: 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* min-width:0 lets this column shrink instead of shoving the dropdown
+     onto its own line when the selection text gets long. */
+  .selection-left {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    min-width: 0; flex: 1 1 auto;
+  }
+  .selection-count { font-size: 13px; color: #9aa0a6; }
+  .selection-count.has-items { color: #6ecf7c; }
+  select#sortSelect { width: auto; margin: 0; padding: 6px 10px; font-size: 13px; flex: 0 0 auto; }
+
+  .item-list {
+    height: 360px; overflow-y: auto; background: #14161a;
+    border: 1px solid #3a3d42; border-radius: 8px; padding: 4px; margin: 0 0 18px;
+  }
+  .file-item {
+    display: flex; align-items: center; padding: 8px; border-bottom: 1px solid #23262b;
+    font-size: 14px; border-radius: 6px; transition: background 0.12s ease;
+    user-select: none;  /* so shift-click selects rows, not text */
+  }
+  .file-item:hover { background: #21242a; }
+  .file-item:last-child { border-bottom: none; }
+  .file-item input[type="checkbox"] { margin-right: 12px; cursor: pointer; width: 16px; height: 16px; flex-shrink: 0; }
+  .f-icon { margin-right: 10px; font-size: 16px; flex-shrink: 0; }
+  .f-name {
+    flex: 1 1 auto; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .f-meta { color: #6b7076; font-size: 12px; margin-left: 12px; white-space: nowrap; flex-shrink: 0; }
+  .go-back {
+    background: #22252b; cursor: pointer; border-radius: 6px; margin-bottom: 4px;
+    font-weight: 600; color: #a8b1bc;
+  }
+  .go-back:hover { background: #2a2d33; }
+
+  .progress-bar { background: #2a2d33; border-radius: 6px; height: 8px; overflow: hidden; margin: 10px 0 6px; }
+  .progress-fill { background: #3b7dd8; height: 100%; width: 0%; transition: width 0.25s ease; }
+  .log-window {
+    font-family: "SF Mono", Menlo, monospace; font-size: 12px; color: #8a919b;
+    background: #0f1115; border: 1px solid #2a2d33; border-radius: 8px;
+    height: 220px; overflow-y: auto; white-space: pre-wrap; padding: 10px; margin-top: 4px;
+  }
+  .log-wrap { position: relative; }
+  .jump-latest {
+    position: absolute; right: 12px; bottom: 12px; background: #3b7dd8; color: #fff;
+    border: none; border-radius: 14px; padding: 5px 11px; font-size: 11.5px;
+    cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.45); margin: 0;
+  }
+  .usage-bar {
+    width: 100%; max-width: 220px; height: 5px; background: #2a2d33; border-radius: 3px;
+    overflow: hidden; margin-top: 5px;
+  }
+  .usage-fill { height: 100%; background: #6fa3e8; border-radius: 3px; }
+  .usage-fill.high { background: #d9a33f; }
+  .usage-fill.full { background: #cf6b6b; }
+  .dir-size { color: #6b7076; font-size: 12px; }
+  .dir-size.pending { opacity: 0.45; }
+  .dest-free { font-size: 12px; color: #6b7076; margin: 0; }
+  /* Same frame as the subfolder input so the pair reads as one row, but
+     visibly not editable. */
+  .dest-static {
+    width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #3a3d42;
+    background: #1a1d22; color: #b8bec6; font-size: 14px;
+    margin: 6px 0 4px; box-sizing: border-box; cursor: default;
+  }
+  .dest-section {
+    background: #17191e; border: 1px solid #2a2d33; border-radius: 10px;
+    padding: 14px 16px; margin: 4px 0 16px;
+  }
+  .dest-section h3, .section-head {
+    margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #cfd4da;
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .section-head { margin-top: 4px; }
+  .ver-badge {
+    display: inline-block; background: #2a2d33; color: #8a919b; border-radius: 4px;
+    padding: 1px 7px; font-size: 11px; margin-left: 6px; font-family: Menlo, monospace;
+  }
+  .field-hint { font-size: 11.5px; color: #6b7076; margin: -10px 0 12px; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex;
+    align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  }
+  .modal {
+    background: #1d2025; border: 1px solid #3a3d42; border-radius: 12px;
+    padding: 22px; max-width: 480px; width: 100%; animation: fadeIn 0.2s ease;
+  }
+  .modal h3 { margin: 0 0 10px; font-size: 17px; }
+  .modal p { font-size: 13.5px; color: #a8b1bc; line-height: 1.5; margin: 0 0 14px; }
+  .modal .file-preview {
+    background: #14161a; border: 1px solid #2a2d33; border-radius: 6px; padding: 8px 10px;
+    font-family: Menlo, monospace; font-size: 11.5px; color: #8a919b;
+    max-height: 110px; overflow-y: auto; margin-bottom: 16px;
+  }
+  .modal-choice {
+    display: block; width: 100%; text-align: left; margin: 0 0 8px; background: #2a2d33;
+    padding: 11px 14px; border-radius: 8px; font-size: 14px;
+  }
+  .modal-choice:hover { background: #34383f; }
+  .modal-cancel {
+    display: block; width: 100%; background: none; color: #9aa0a6;
+    padding: 10px 14px; margin: 4px 0 0; font-size: 13px; text-align: center;
+  }
+  .modal-cancel:hover { background: #22252b; color: #eaeaea; }
+  .sel-size { color: #6ecf7c; }
+  .fb-path {
+    font-family: Menlo, monospace; font-size: 12px; color: #9aa0a6;
+    background: #14161a; border: 1px solid #2a2d33; border-radius: 6px 6px 0 0;
+    border-bottom: none; padding: 8px 10px; word-break: break-all;
+  }
+  .fb-list {
+    background: #14161a; border: 1px solid #2a2d33; border-radius: 0 0 6px 6px;
+    height: 150px; overflow-y: auto; margin-bottom: 14px;
+  }
+  .fb-row {
+    display: flex; align-items: center; gap: 9px; padding: 8px 11px;
+    border-bottom: 1px solid #23262b; cursor: pointer; font-size: 13px;
+  }
+  .fb-row:last-child { border-bottom: none; }
+  .fb-row:hover { background: #21242a; }
+  .fb-row.current { background: #1b2a1e; color: #8fe39b; }
+  .fb-row .count { margin-left: auto; color: #6b7076; font-size: 11.5px; }
+  .fb-empty { padding: 12px; color: #6b7076; font-size: 12.5px; }
+  button.stop-btn {
+    background: #6e2b2b; color: #ffd9d6; display: inline-flex; align-items: center; gap: 7px;
+  }
+  button.stop-btn:hover:not(:disabled) { background: #863434; }
+  button.stop-btn:disabled { background: #3a2626; color: #9a7a78; }
+  .progress-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12.5px; color: #9aa0a6; margin-top: 6px; gap: 12px; flex-wrap: wrap;
+  }
+  .eta-big { color: #cfd4da; font-weight: 600; }
+  .result-banner.warn { background: #2a2410; color: #e8c34a; border: 1px solid #6b5a1c; }
+  .log-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: #6b7076; margin-top: 10px;
+  }
+  .result-banner {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px;
+    font-size: 14px; margin-top: 12px; animation: fadeIn 0.3s ease;
+  }
+  .result-banner.success { background: #16241a; color: #8fe39b; border: 1px solid #2a4a30; }
+  .result-banner.error { background: #2a1a1a; color: #e5a09b; border: 1px solid #4a2a2a; }
+  .result-banner.info { background: #15202b; color: #8fc4e3; border: 1px solid #2a4050; }
+  .result-icon { font-size: 18px; animation: popIn 0.35s ease; }
+  .post-copy-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+  .spinner {
+    display: inline-block; width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid #3a3d42; border-top-color: #6fa3e8;
+    animation: spin 0.7s linear infinite; margin-right: 8px; vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  button.eject-btn {
+    background: transparent; color: #e08c86; border: 1px solid #6e3a37;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  button.eject-btn:hover:not(:disabled) { background: #2b1d1c; border-color: #8a4a46; color: #f0a49e; }
+  button.eject-btn:disabled { background: transparent; border-color: #3a2c2b; color: #7a5c5a; }
+  .eject-glyph { font-size: 15px; line-height: 1; }
+
+  /* three-dot "working" animation */
+  .dots span {
+    display: inline-block; animation: blink 1.2s infinite;
+    font-weight: 700;
+  }
+  .dots span:nth-child(2) { animation-delay: 0.2s; }
+  .dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+
+  .safe-tag { font-size: 11.5px; color: #6b8f74; }
+  .warn-tag { font-size: 11.5px; color: #d9a33f; }
+  .mismatch-banner {
+    background: #2a1a1a; color: #e5a09b; border: 1px solid #4a2a2a;
+    border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px;
+  }
+  .mismatch-banner ul { margin: 6px 0 0; padding-left: 18px; font-family: Menlo, monospace; font-size: 12px; }
+  .verify-opt { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #a8b1bc; margin: 2px 0 12px; cursor: pointer; user-select: none; }
+  .preflight {
+    font-size: 12.5px; color: #9aa0a6; background: #14161a; border: 1px solid #2a2d33;
+    border-radius: 6px; padding: 8px 10px; margin-bottom: 12px;
+  }
+  .preflight.bad { border-color: #4a2a2a; color: #e5a09b; }
+  .phase-label { font-size: 12.5px; color: #9aa0a6; margin-top: 8px; }
+  small { color: #6b7076; }
+  .row2 { display: flex; gap: 14px; flex-wrap: wrap; }
+  .row2 > div { flex: 1 1 240px; min-width: 0; }
+
+  /* ---- narrow screens (phones) ---- */
+  @media (max-width: 620px) {
+    body { padding: 14px; }
+    h1 { font-size: 18px; margin-bottom: 14px; }
+    .card { padding: 14px; border-radius: 10px; }
+
+    /* The filename column must be allowed to shrink, otherwise flexbox
+       squeezes it to one character per line. */
+    .file-item { padding: 10px 8px; }
+    .f-meta { font-size: 11.5px; margin-left: 10px; }
+
+    .volume-row { flex-wrap: wrap; gap: 8px; }
+    .volume-row > div { flex: 1 1 100%; min-width: 0; }
+    .volume-row button { width: 100%; }
+
+    .selection-bar { flex-wrap: wrap; }
+    .selection-left { flex: 1 1 100%; }
+    select#sortSelect { flex: 1 1 100%; width: 100%; }
+    .selection-summary { white-space: normal; min-height: 0; }
+
+    .item-list { height: 300px; }
+    .row2 { gap: 0; }
+    .row2 > div { flex: 1 1 100%; }
+    button { width: 100%; }
+    button.small, .selection-left button { width: auto; }
+    .progress-meta { flex-direction: column; align-items: stretch; gap: 8px; }
+    .progress-meta button { width: 100%; }
+    .post-copy-actions button { width: 100%; }
+    .result-banner { align-items: flex-start; }
+    .modal { padding: 18px; }
+  }
+
+  /* Long destination paths must wrap, not overflow the banner. */
+  .result-banner span { overflow-wrap: anywhere; min-width: 0; }
+  .path-trail, .fb-path { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+
+<h1>Front Port Import <span class="ver-badge">{{ app_version }}</span></h1>
+
+<div class="card">
+  <div class="scan-header">
+    <button id="scanBtn" onclick="scan()">Scan for connected drives</button>
+    <label class="toggle-all">
+      <input type="checkbox" id="showAll" onchange="scan()">
+      Show all partitions
+    </label>
+  </div>
+  <div id="ejectNotice"></div>
+  <div id="devices"></div>
+</div>
+
+<div class="card" id="mountedCard" style="display:none">
+  <div id="mountedInfo"></div>
+
+  <h3 class="section-head">Source</h3>
+  <div class="path-trail" id="pathTrail"></div>
+
+  <div class="selection-bar">
+    <div class="selection-left">
+      <button class="secondary small" onclick="selectAllInFolder()">Select all in folder</button>
+      <button class="secondary small" onclick="clearSelection()">Clear selection</button>
+    </div>
+    <select id="sortSelect" onchange="renderFiles(this.value)">
+      <option value="name">Name (A–Z)</option>
+      <option value="date">Date (newest first)</option>
+      <option value="type" selected>Type (folders first)</option>
+      <option value="size">Size (largest first)</option>
+    </select>
+  </div>
+
+  <div class="selection-summary"><span class="selection-count" id="selectionCounter">No items selected</span></div>
+
+  <div id="itemList" class="item-list"></div>
+
+  <h3 class="section-head">Destination</h3>
+  <div class="dest-section">
+    <div class="row2">
+      <div>
+        <label style="font-weight:600; font-size:13px;">Copy into</label>
+        <select id="destSelect" onchange="renderDestFree(); updateCopyButtonState()"></select>
+        <div class="dest-static" id="destStatic" style="display:none"></div>
+        <div class="dest-free" id="destFree"></div>
+      </div>
+      <div>
+        <label style="font-weight:600; font-size:13px;">New subfolder name</label>
+        <input type="text" id="subfolder" placeholder="e.g. 2026/08-August/Wedding-Kim" oninput="updateCopyButtonState()">
+        <div class="field-hint">Use "/" for subfolders.</div>
+      </div>
+    </div>
+
+    <label class="verify-opt">
+      <input type="checkbox" id="verifyChk">
+      Verify copy with checksums (slower)
+    </label>
+
+  </div>
+
+  <div>
+    <button onclick="startCopy()" id="copyBtn" disabled>Start import</button>
+    <button class="eject-btn" onclick="doUnmount()" id="ejectFallback" style="display:none">
+      <span class="eject-glyph">⏏</span><span class="eject-label">Eject</span>
+    </button>
+  </div>
+
+  <div id="copyProgress"></div>
+  <div id="copyResult"></div>
+  <div class="post-copy-actions" id="postCopyActions" style="display:none">
+    <button onclick="copyAnotherSelection()">Copy another selection from this card</button>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pollTimer = null;
+let currentFiles = [];
+let dirSizes = {};   // rel_path -> bytes, filled in after the list renders
+let currentPath = "";
+let lastCheckedIndex = null;
+let selectedPaths = new Set();
+let mountedLabel = "";
+let mountedDevicePath = null;
+
+function todayStamp() {
+  const d = new Date();
+  return d.toISOString().slice(0,10);
+}
+
+function humanSize(bytes) {
+  if (bytes == null) return '';
+  if (bytes >= 1e12) return (bytes / 1e12).toFixed(2) + ' TB';
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + ' GB';
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1) + ' MB';
+  if (bytes >= 1e3) return (bytes / 1e3).toFixed(1) + ' KB';
+  return bytes + ' B';
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ---------------- scanning ----------------
+
+let lastDeviceSignature = null;
+let ejectedDevicePath = null;
+let autoScanTimer = null;
+
+async function scan(quiet) {
+  if (!quiet) {
+    $('scanBtn').disabled = true;
+    $('devices').innerHTML = '<p><small><span class="spinner"></span>Scanning…</small></p>';
+  }
+
+  let payload;
+  try {
+    const res = await fetch('/api/devices' + ($('showAll').checked ? '?all=1' : ''));
+    payload = await res.json();
+  } catch (e) {
+    if (!quiet) {
+      $('scanBtn').disabled = false;
+      $('devices').innerHTML = '<p><small>Could not reach the app. Is it still running?</small></p>';
+    }
+    return;   // a failed background poll should never disturb the page
+  }
+
+  if (!quiet) $('scanBtn').disabled = false;
+  const devices = payload.devices || [];
+
+  // The "safe to remove" notice clears itself once the drive is actually gone.
+  if (ejectedDevicePath && !devices.some(d => d.path === ejectedDevicePath)) {
+    $('ejectNotice').innerHTML = '';
+    ejectedDevicePath = null;
+  }
+
+  // Only touch the DOM when something actually changed, so a background
+  // refresh never steals focus or makes the page flicker.
+  const signature = JSON.stringify({ devices, mismatch: payload.mismatch, copyRunning });
+  if (quiet && signature === lastDeviceSignature) return;
+  lastDeviceSignature = signature;
+
+  let head = '';
+  if (payload.mismatch) {
+    head = `
+      <div class="result-banner error" style="margin-bottom:10px;">
+        <span class="result-icon">⚠</span>
+        <span>State mismatch: ${esc(payload.mismatch)} Do not remove any drive until this is resolved.</span>
+      </div>`;
+  }
+
+  if (devices.length === 0) {
+    $('devices').innerHTML = head + '<p><small>No USB drive or SD card detected. Insert one — the list updates on its own.</small></p>';
+    return;
+  }
+
+  let anyRowMounted = false;
+
+  // Group volumes under the physical drive they live on, so a stick with
+  // several partitions reads as one device with parts, not loose volumes.
+  const drives = [];
+  const byPath = {};
+  devices.forEach(d => {
+    const key = d.disk_path || d.path;
+    if (!byPath[key]) {
+      byPath[key] = {name: d.disk_name, size: d.disk_size_bytes, parts: []};
+      drives.push(byPath[key]);
+    }
+    byPath[key].parts.push(d);
+  });
+
+  $('devices').innerHTML = head + drives.map(drive => {
+    const volumes = drive.parts.map(d => {
+      let stateLine, btn;
+      if (d.mounted_here) {
+        stateLine = '<span class="safe-tag" style="color:#8fe39b;">● Mounted — do not remove</span>';
+        btn = `<button class="eject-btn" onclick="doUnmount()" ${copyRunning ? 'disabled' : ''}>
+                 <span class="eject-glyph">⏏</span><span class="eject-label">Eject</span></button>`;
+        anyRowMounted = true;
+      } else if (d.mounted_elsewhere) {
+        stateLine = `<span class="warn-tag">Mounted elsewhere (${esc(d.mountpoint)}) — not managed here</span>`;
+        btn = `<button disabled>Unavailable</button>`;
+      } else if (d.path === ejectedDevicePath) {
+        stateLine = '<span class="ejected-tag">⏏ Ejected — safe to physically remove</span>';
+        btn = `<button onclick="mount('${d.path}')" ${copyRunning ? 'disabled' : ''}>Mount</button>`;
+      } else {
+        stateLine = '';
+        btn = `<button onclick="mount('${d.path}')" ${copyRunning ? 'disabled' : ''}>Mount</button>`;
+      }
+
+      let spaceLine, bar = '';
+      if (d.used_bytes != null && d.size_bytes) {
+        const pct = Math.round((d.used_bytes / d.size_bytes) * 100);
+        const cls = pct >= 95 ? 'full' : (pct >= 80 ? 'high' : '');
+        spaceLine = `${humanSize(d.used_bytes)} used of ${humanSize(d.size_bytes)} · ${humanSize(d.free_bytes)} free`;
+        bar = `<div class="usage-bar"><div class="usage-fill ${cls}" style="width:${pct}%"></div></div>`;
+      } else {
+        spaceLine = `${humanSize(d.size_bytes)} capacity`;
+      }
+
+      return `
+        <div class="volume-row ${d.mounted_here ? 'is-mounted' : ''} ${d.path === ejectedDevicePath ? 'is-ejected' : ''}">
+          <div class="device-body">
+            <div class="device-name">${esc(d.label)}</div>
+            <small>${spaceLine}</small>${stateLine ? '<br>' + stateLine : ''}${bar}
+          </div>
+          ${btn}
+        </div>`;
+    }).join('');
+
+    const multi = drive.parts.length > 1;
+    return `
+      <div class="drive-card">
+        <div class="drive-head">
+          <span class="drive-name">${esc(drive.name)}</span>
+          <span class="drive-meta">${humanSize(drive.size)}${multi ? ` · ${drive.parts.length} volumes` : ''}</span>
+        </div>
+        ${volumes}
+      </div>`;
+  }).join('');
+
+  // Safety net: if a card is mounted but no volume row is offering an Eject,
+  // fall back to the button in the import panel so ejecting is never
+  // impossible. (This logic was lost in an earlier edit — restored here.)
+  const fallback = $('ejectFallback');
+  if (fallback) {
+    fallback.style.display = (mountedDevicePath && !anyRowMounted) ? 'inline-flex' : 'none';
+  }
+}
+
+// Right after an eject you're likely reaching for the drive, so poll
+// faster for a minute to catch the unplug quickly. This is purely a
+// read of `lsblk` — it never mounts, unmounts, or touches any device,
+// so it cannot disturb another drive that's mounted.
+let removalWatchTimer = null;
+function watchForRemoval() {
+  if (removalWatchTimer) clearInterval(removalWatchTimer);
+  let ticks = 0;
+  removalWatchTimer = setInterval(() => {
+    ticks++;
+    if (!ejectedDevicePath || ticks > 60 || copyRunning) {
+      clearInterval(removalWatchTimer);
+      removalWatchTimer = null;
+      return;
+    }
+    scan(true);
+  }, 1000);
+}
+
+function startAutoScan() {
+  if (autoScanTimer) clearInterval(autoScanTimer);
+  autoScanTimer = setInterval(() => {
+    // Skip while a copy runs (the status poll is already busy) and while
+    // the tab is hidden, so this costs nothing in the background.
+    if (copyRunning || document.hidden) return;
+    scan(true);
+  }, 4000);
+}
+
+// ---------------- mounting ----------------
+
+async function mount(path) {
+  $('ejectNotice').innerHTML = '';
+  ejectedDevicePath = null;
+  const res = await fetch('/api/mount', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({device: path})
+  });
+  const data = await res.json();
+  if (!data.ok) { alert(data.error); return; }
+
+  mountedLabel = data.label;
+  mountedDevicePath = data.device;
+  $('mountedCard').style.display = 'block';
+  $('mountedInfo').innerHTML = `<p style="color:#6ecf7c; font-weight:500; margin:0 0 14px;">✓ <b>${esc(data.label)}</b> mounted read-only</p>`;
+
+  currentFiles = data.top_level;
+  dirSizes = {};
+  currentPath = "";
+  lastCheckedIndex = null;
+  selectedPaths = new Set();
+  $('copyProgress').innerHTML = '';
+  $('copyResult').innerHTML = '';
+  $('postCopyActions').style.display = 'none';
+  $('subfolder').value = todayStamp();
+
+  renderPathTrail();
+  renderFiles($('sortSelect').value);
+  updateSelectionCounter();
+
+  const destRes = await fetch('/api/destinations');
+  destinations = await destRes.json();
+  $('destSelect').innerHTML = destinations.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
+
+  // With a single destination there is nothing to choose, so show it as
+  // plain text. The select stays in the DOM (hidden) so it remains the one
+  // source of truth for which destination is being used.
+  const single = destinations.length === 1;
+  $('destSelect').style.display = single ? 'none' : '';
+  $('destStatic').style.display = single ? 'block' : 'none';
+  if (single) $('destStatic').textContent = destinations[0].name;
+  renderDestFree();
+  updateCopyButtonState();
+
+  scan();  // refresh the device list so it shows which one is mounted
+  $('mountedCard').scrollIntoView({behavior: 'smooth'});
+}
+
+function setEjecting(on) {
+  const dots = '<span class="dots"><span>.</span><span>.</span><span>.</span></span>';
+  document.querySelectorAll('.eject-btn').forEach(btn => {
+    btn.disabled = on;
+    const lbl = btn.querySelector('.eject-label');
+    if (lbl) lbl.innerHTML = on ? 'Ejecting' + dots : 'Eject';
+  });
+  if (on && $('copyBtn')) $('copyBtn').disabled = true;
+}
+
+async function doUnmount() {
+  setEjecting(true);
+  const wasLabel = mountedLabel;
+  const wasPath = mountedDevicePath;
+
+  // Brief pause so the feedback is actually visible on a fast unmount —
+  // a state change that flashes by too quickly reads as "nothing happened".
+  const [res] = await Promise.all([
+    fetch('/api/unmount', {method: 'POST'}),
+    new Promise(r => setTimeout(r, 650))
+  ]);
+  const data = await res.json();
+
+  setEjecting(false);
+
+  if (!data.ok) {
+    $('ejectNotice').innerHTML = `
+      <div class="result-banner error">
+        <span class="result-icon">⚠</span>
+        <span>${esc(data.error)}</span>
+      </div>`;
+    $('ejectNotice').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    scan();
+    return;
+  }
+
+  $('mountedCard').style.display = 'none';
+  $('postCopyActions').style.display = 'none';
+  selectedPaths = new Set();
+  mountedLabel = "";
+  mountedDevicePath = null;
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+
+  // The confirmation is shown on the drive's own row (see scan), so it's
+  // unambiguous which drive is safe to pull. It disappears with the row
+  // when the drive is unplugged.
+  ejectedDevicePath = wasPath;
+  watchForRemoval();
+  $('ejectNotice').innerHTML = '';
+  scan();
+}
+
+// ---------------- browsing ----------------
+
+function getParentPath(path) {
+  if (!path) return "";
+  const parts = path.split('/');
+  parts.pop();
+  return parts.join('/');
+}
+
+async function loadDirectory(path) {
+  $('itemList').innerHTML = '<div style="padding:12px;"><small><span class="spinner"></span>Loading folder…</small></div>';
+  lastCheckedIndex = null;
+
+  const res = await fetch('/api/ls', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({path: path})
+  });
+  const data = await res.json();
+  if (!data.ok) { alert(data.error); return; }
+
+  // Selection is scoped to the folder you're looking at. Moving to another
+  // folder clears it — otherwise ticking a folder AND files inside it
+  // counts the same data twice and the total is wrong.
+  selectedPaths.clear();
+  selectionToken++;
+  if (sizeDebounce) { clearTimeout(sizeDebounce); sizeDebounce = null; }
+
+  currentFiles = data.items;
+  currentPath = data.current_path;
+  renderPathTrail();
+  renderFiles($('sortSelect').value);
+  updateSelectionCounter();
+}
+
+function renderPathTrail() {
+  const parts = currentPath ? currentPath.split('/') : [];
+  const rootLabel = mountedLabel || 'Card';
+  let html = '<span class="crumb-sep">/</span>';
+  html += parts.length === 0
+    ? `<span class="crumb current">${esc(rootLabel)}</span>`
+    : `<span class="crumb" onclick="loadDirectory('')">${esc(rootLabel)}</span>`;
+
+  let acc = '';
+  parts.forEach((p, i) => {
+    acc = acc ? acc + '/' + p : p;
+    const isLast = i === parts.length - 1;
+    html += `<span class="crumb-sep">/</span>`;
+    html += isLast
+      ? `<span class="crumb current">${esc(p)}</span>`
+      : `<span class="crumb" onclick="loadDirectory('${acc}')">${esc(p)}</span>`;
+  });
+  html += `<span class="crumb-sep">/</span>`;
+  $('pathTrail').innerHTML = html;
+}
+
+function renderFiles(sortBy) {
+  let html = '';
+
+  if (currentPath !== "") {
+    const parent = getParentPath(currentPath);
+    html += `
+      <div class="file-item go-back" onclick="loadDirectory('${parent}')">
+        <span class="f-icon">‹</span><span class="f-name">.. Back</span>
+      </div>`;
+  }
+
+  if (currentFiles.length === 0) {
+    html += '<div style="padding:14px;"><small>This folder is empty.</small></div>';
+    $('itemList').innerHTML = html;
+    return;
+  }
+
+  // A folder's own `size` is meaningless (it's the directory entry, not its
+  // contents), so sorting by size must use the measured totals. Folders
+  // still being measured sort last rather than as zero.
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'});
+  const sizeOf = (f) => f.is_dir ? (dirSizes[f.rel_path] != null ? dirSizes[f.rel_path] : -1) : f.size;
+
+  let sorted = [...currentFiles];
+  if (sortBy === 'name') sorted.sort(byName);
+  else if (sortBy === 'date') sorted.sort((a,b) => (b.mtime - a.mtime) || byName(a,b));
+  else if (sortBy === 'size') sorted.sort((a,b) => (sizeOf(b) - sizeOf(a)) || byName(a,b));
+  else if (sortBy === 'type') {
+    sorted.sort((a,b) => a.is_dir === b.is_dir ? byName(a,b) : (a.is_dir ? -1 : 1));
+  }
+
+  html += sorted.map((f, i) => {
+    const d = new Date(f.mtime * 1000);
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    const path = f.rel_path;
+    const sizeStr = f.is_dir
+      ? (dirSizes[path] != null
+          ? `<span class="dir-size">${humanSize(dirSizes[path])}</span>`
+          : `<span class="dir-size pending" data-dirsize="${esc(path)}">calculating…</span>`)
+      : humanSize(f.size);
+    const clickAction = f.is_dir ? `event.preventDefault(); loadDirectory('${path}')` : '';
+    const nameStyle = f.is_dir ? 'color:#6fa3e8; font-weight:500; cursor:pointer;' : '';
+    const checked = selectedPaths.has(path) ? 'checked' : '';
+
+    return `
+      <label class="file-item">
+        <input type="checkbox" class="source-item" value="${esc(path)}" ${checked}
+               onclick="handleCheck(event, ${i})">
+        <span class="f-icon" onclick="${clickAction}" style="${f.is_dir ? 'cursor:pointer;' : ''}">${f.is_dir ? '📁' : '🗎'}</span>
+        <span class="f-name" onclick="${clickAction}" style="${nameStyle}">${esc(f.name)}</span>
+        <span class="f-meta">${sizeStr}${sizeStr ? ' · ' : ''}${dateStr}</span>
+      </label>
+    `;
+  }).join('');
+
+  $('itemList').innerHTML = html;
+  fetchFolderSizes();
+}
+
+// Folder sizes need a full tree walk, so they're fetched after the list
+// renders — one at a time, so a card with many folders doesn't hammer the
+// NAS. Results are cached server-side for as long as the card is mounted.
+let sizeQueueToken = 0;
+async function fetchFolderSizes() {
+  const myToken = ++sizeQueueToken;
+  const nodes = Array.from(document.querySelectorAll('[data-dirsize]'));
+  for (const node of nodes) {
+    if (myToken !== sizeQueueToken) return;  // user navigated away
+    const p = node.getAttribute('data-dirsize');
+    try {
+      const res = await fetch('/api/dirsize', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({path: p})
+      });
+      const d = await res.json();
+      if (myToken !== sizeQueueToken) return;
+      if (d.ok) {
+        dirSizes[p] = d.bytes;
+        node.textContent = humanSize(d.bytes);
+        node.classList.remove('pending');
+      } else {
+        node.textContent = '';
+      }
+    } catch (e) {
+      node.textContent = '';
+    }
+  }
+
+  // Now that the real sizes are known, redo a size sort. Re-rendering reads
+  // straight from the cache, so no folder is measured twice and this cannot
+  // loop.
+  if (myToken === sizeQueueToken && $('sortSelect').value === 'size' && nodes.length) {
+    renderFiles('size');
+  }
+}
+
+// ---------------- selection (persists across folders) ----------------
+
+let sizeDebounce = null;
+let selectionToken = 0;   // invalidates in-flight size lookups
+
+function updateSelectionCounter() {
+  const n = selectedPaths.size;
+  const note = $('scopeNote');
+  if (note) note.textContent = '';
+  const el = $('selectionCounter');
+  el.innerHTML = n === 0 ? 'No items selected' : `${n} item${n === 1 ? '' : 's'} selected`;
+  el.classList.toggle('has-items', n > 0);
+  updateCopyButtonState();
+
+  // Total size is measured on the NAS (folders need a tree walk), so it's
+  // debounced — ticking ten boxes quickly shouldn't fire ten requests.
+  if (sizeDebounce) clearTimeout(sizeDebounce);
+  if (n === 0) return;
+  const myToken = selectionToken;
+  sizeDebounce = setTimeout(async () => {
+    try {
+      const res = await fetch('/api/selection-size', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({items: Array.from(selectedPaths)})
+      });
+      const d = await res.json();
+      // A reply for a selection that no longer exists must not overwrite
+      // the counter — that's how a stale total from the previous folder
+      // could reappear after navigating.
+      if (myToken !== selectionToken) return;
+      if (d.ok && selectedPaths.size > 0) {
+        $('selectionCounter').innerHTML =
+          `${selectedPaths.size} item${selectedPaths.size === 1 ? '' : 's'} selected · ` +
+          `<span class="sel-size">${humanSize(d.bytes)}</span>` +
+          (d.files !== selectedPaths.size ? ` (${d.files} files)` : '');
+      }
+    } catch (e) { /* leave the plain count if the lookup fails */ }
+  }, 350);
+}
+
+function updateCopyButtonState() {
+  $('copyBtn').disabled = selectedPaths.size === 0 || !$('subfolder').value.trim();
+}
+
+function toggleSelect(path, checked) {
+  if (checked) selectedPaths.add(path); else selectedPaths.delete(path);
+}
+
+// Uses onclick (not onchange) — the click event is the one that reliably
+// carries shiftKey, which is what makes range-select work.
+function handleCheck(event, idx) {
+  const checkboxes = document.querySelectorAll('.source-item');
+  const nowChecked = event.target.checked;
+
+  if (event.shiftKey && lastCheckedIndex !== null && lastCheckedIndex !== idx) {
+    const start = Math.min(lastCheckedIndex, idx);
+    const end = Math.max(lastCheckedIndex, idx);
+    for (let i = start; i <= end; i++) {
+      checkboxes[i].checked = nowChecked;
+      toggleSelect(checkboxes[i].value, nowChecked);
+    }
+  } else {
+    toggleSelect(event.target.value, nowChecked);
+  }
+
+  lastCheckedIndex = idx;
+  updateSelectionCounter();
+}
+
+function selectAllInFolder() {
+  currentFiles.forEach(f => selectedPaths.add(f.rel_path));
+  renderFiles($('sortSelect').value);
+  updateSelectionCounter();
+}
+
+function clearSelection() {
+  selectedPaths.clear();
+  selectionToken++;
+  if (sizeDebounce) { clearTimeout(sizeDebounce); sizeDebounce = null; }
+  lastCheckedIndex = null;
+  renderFiles($('sortSelect').value);
+  updateSelectionCounter();
+}
+
+// ---------------- copying ----------------
+
+function humanTime(sec) {
+  if (sec == null) return null;
+  if (sec < 60) return Math.max(sec, 1) + ' sec';
+  if (sec < 3600) {
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ' min' + (s >= 10 ? ' ' + s + ' sec' : '');
+  }
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h + ' hr' + (m ? ' ' + m + ' min' : '');
+}
+
+async function stopTransfer() {
+  if (!confirm(
+    "Stop this transfer?\n\n" +
+    "Files already copied stay where they are and are complete — nothing gets " +
+    "half-written and nothing on the card is touched.\n\n" +
+    "The folder will be marked as an incomplete import. You can re-run the same " +
+    "import later to finish it; files already copied are skipped."
+  )) return;
+
+  const btn = $('stopBtn');
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Stopping<span class="dots"><span>.</span><span>.</span><span>.</span></span>'; }
+  const res = await fetch('/api/cancel', {method: 'POST'});
+  const data = await res.json();
+  if (!data.ok && btn) { btn.disabled = false; btn.textContent = '■ Stop transfer'; alert(data.error); }
+}
+
+let destinations = [];
+let copyRunning = false;
+
+function renderDestFree() {
+  const el = $('destFree');
+  if (!el) return;
+  const chosen = destinations.find(d => d.name === $('destSelect').value);
+  el.textContent = (chosen && chosen.free_bytes != null)
+    ? `${humanSize(chosen.free_bytes)} free on this pool`
+    : '';
+}
+
+let autoScrollLog = true;
+
+function onLogScroll() {
+  const el = $('transferLog');
+  if (!el) return;
+  // "Near the bottom" counts as being at the bottom, so a stray pixel of
+  // momentum scrolling doesn't strand you.
+  const atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 24;
+  autoScrollLog = atBottom;
+  const jump = $('jumpLatest');
+  if (jump) jump.style.display = atBottom ? 'none' : 'block';
+  const hint = $('logHint');
+  if (hint) hint.textContent = atBottom ? '' : 'paused — scrolled up';
+}
+
+function jumpToLatest() {
+  const el = $('transferLog');
+  if (!el) return;
+  autoScrollLog = true;
+  el.scrollTop = el.scrollHeight;
+  $('jumpLatest').style.display = 'none';
+  $('logHint').textContent = '';
+}
+
+function renderLog(s) {
+  const el = $('transferLog');
+  if (!el) return;
+
+  const files = s.files || [];
+  const body = files.length ? files.join('\n') : 'Starting…';
+
+  // Only touch the DOM when the content actually changed, so scrolling
+  // isn't interrupted on every poll.
+  if (el.dataset.lastLen !== String(files.length)) {
+    el.textContent = body;
+    el.dataset.lastLen = String(files.length);
+    if (autoScrollLog) el.scrollTop = el.scrollHeight;
+  }
+
+  const counter = $('logCount');
+  if (counter) {
+    let txt = files.length + (files.length === 1 ? ' item' : ' items') + ' so far';
+    if (s.files_truncated) txt += ' (list capped)';
+    counter.textContent = txt;
+  }
+}
+
+function showConflictDialog(conflicts, count) {
+  return new Promise(resolve => {
+    const preview = conflicts.slice(0, 12).map(c => c.path).join('\n')
+      + (count > 12 ? `\n… and ${count - 12} more` : '');
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="modal">
+        <h3>${count} file${count === 1 ? '' : 's'} already there</h3>
+        <p>These files already exist in the destination folder with the same name.
+           What should happen to them? Files that don't clash are copied either way.</p>
+        <div class="file-preview">${esc(preview)}</div>
+        <button class="modal-choice" data-mode="skip">
+          <b>Skip these files</b><span>Keep what's already there, copy only the new files</span>
+        </button>
+        <button class="modal-choice" data-mode="keep_both">
+          <b>Keep both</b><span>Existing files are renamed with a .previous date, nothing is lost</span>
+        </button>
+        <button class="modal-choice" data-mode="replace">
+          <b>Replace</b><span>Overwrite the existing files with the ones from the card</span>
+        </button>
+        <button class="modal-cancel" data-mode="">Cancel</button>
+      </div>`;
+
+    backdrop.addEventListener('click', e => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn) return;
+      const mode = btn.getAttribute('data-mode');
+      backdrop.remove();
+      resolve(mode || null);
+    });
+    document.body.appendChild(backdrop);
+  });
+}
+
+async function startCopy() {
+  const destination = $('destSelect').value;
+  const subfolder = $('subfolder').value.trim();
+  const items = Array.from(selectedPaths);
+  const verify = $('verifyChk').checked;
+
+  if (!subfolder) { alert('Give the subfolder a name first.'); return; }
+  if (items.length === 0) { alert('Select at least one file or folder to copy.'); return; }
+
+  // Ask about name clashes BEFORE starting, and only for real per-file
+  // collisions — an existing folder with unrelated files in it is fine.
+  let conflictMode = 'replace';
+  try {
+    const cRes = await fetch('/api/conflicts', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({destination, subfolder, items})
+    });
+    const c = await cRes.json();
+    if (c.ok && c.count > 0) {
+      const choice = await showConflictDialog(c.conflicts, c.count);
+      if (!choice) return;              // cancelled — nothing happens
+      conflictMode = choice;
+    }
+  } catch (e) { /* if the check fails, fall through to a normal copy */ }
+
+  copyRunning = true;
+  $('copyBtn').disabled = true;
+  $('copyResult').innerHTML = '';
+  $('postCopyActions').style.display = 'none';
+  autoScrollLog = true;
+  $('copyProgress').innerHTML = `
+    <div class="phase-label" id="phaseLabel">Preparing…</div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+    <div class="progress-meta">
+      <span id="etaText">Estimating…</span>
+      <button class="stop-btn small" id="stopBtn" onclick="stopTransfer()">■ Stop transfer</button>
+    </div>
+    <div class="log-head">
+      <span id="logCount"></span>
+      <span id="logHint"></span>
+    </div>
+    <div class="log-wrap">
+      <div class="log-window" id="transferLog" onscroll="onLogScroll()">Preparing…</div>
+      <button class="jump-latest" id="jumpLatest" style="display:none" onclick="jumpToLatest()">↓ Jump to latest</button>
+    </div>
+  `;
+  scan(true);
+
+  const res = await fetch('/api/copy', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({destination, subfolder, items, verify, conflict_mode: conflictMode})
+  });
+  const data = await res.json();
+
+  if (!data.ok) {
+    copyRunning = false;
+    $('copyProgress').innerHTML = '';
+    updateCopyButtonState();
+    alert(data.error);
+    return;
+  }
+
+  pollTimer = setInterval(pollStatus, 700);
+}
+
+async function pollStatus() {
+  const res = await fetch('/api/copy-status');
+  const s = await res.json();
+
+  const fill = $('progressFill');
+  if (fill) fill.style.width = s.percent + '%';
+  const phase = $('phaseLabel');
+  if (phase) {
+    if (s.phase === 'copying') phase.textContent = 'Copying files…';
+    else if (s.phase === 'verifying') phase.textContent = 'Verifying — re-reading every file and comparing checksums…';
+    else if (s.phase === 'starting') phase.textContent = 'Starting…';
+    else if (s.phase === 'stopping') phase.textContent = 'Stopping…';
+  }
+
+  const eta = $('etaText');
+  if (eta) {
+    if (s.phase === 'stopping') {
+      eta.innerHTML = 'Finishing the current file, then stopping…';
+    } else if (s.phase === 'verifying') {
+      eta.innerHTML = `Verifying — ${s.percent}%`;
+    } else if (s.rate_bps) {
+      const left = humanTime(s.eta_seconds);
+      const done = s.done_bytes ? humanSize(s.done_bytes) : '';
+      const total = s.total_bytes ? ' of ' + humanSize(s.total_bytes) : '';
+      eta.innerHTML = (left ? `<span class="eta-big">${left} remaining</span> · ` : '')
+                      + `${humanSize(s.rate_bps)}/s · ${done}${total}`;
+    } else {
+      eta.textContent = 'Estimating…';
+    }
+  }
+  renderLog(s);
+
+  if (s.done && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+    copyRunning = false;
+    scan();
+    setEjecting(false);
+    updateCopyButtonState();
+    if (phase) phase.textContent = '';
+    // Transfer is over: the stop button and the running estimate must go.
+    const stopBtn = $('stopBtn');
+    if (stopBtn) stopBtn.remove();
+    const etaEl = $('etaText');
+    if (etaEl) {
+      etaEl.textContent = (s.phase === 'cancelled' || s.phase === 'verify_stopped')
+        ? 'Stopped.' : 'Finished.';
+    }
+    if (fill) fill.style.width = '100%';
+
+    if (s.phase === 'cancelled') {
+      $('copyResult').innerHTML = `
+        <div class="result-banner warn">
+          <span class="result-icon">■</span>
+          <span>Transfer stopped. The files copied so far are complete and intact, but the
+          import is <b>unfinished</b> — the folder is marked with an
+          <code>__INCOMPLETE_IMPORT__</code> file. Nothing on the card was changed.
+          Re-run the same import to finish it (copied files are skipped).</span>
+        </div>`;
+      $('postCopyActions').style.display = 'flex';
+      return;
+    }
+
+    if (s.phase === 'verify_stopped') {
+      $('copyResult').innerHTML = `
+        <div class="result-banner warn">
+          <span class="result-icon">■</span>
+          <span>Copy finished, but verification was stopped — so the copy is
+          <b>unverified</b>. Nothing was harmed; verification only reads.
+          Keep the card until you've re-run the import to verify it.</span>
+        </div>`;
+      $('postCopyActions').style.display = 'flex';
+      return;
+    }
+
+    if (s.error) {
+      $('copyResult').innerHTML = `
+        <div class="result-banner error">
+          <span class="result-icon">⚠</span><span>${esc(s.error)}</span>
+        </div>`;
+      return;
+    }
+
+    const filesMsg = s.files_transferred != null
+      ? `${s.files_transferred} file${s.files_transferred === 1 ? '' : 's'}` : 'Files';
+    const sizeMsg = s.bytes_transferred ? ' · ' + humanSize(s.bytes_transferred) : '';
+
+    if (s.verified === false) {
+      let list = (s.verify_failures || []).map(f => `<li>${esc(f)}</li>`).join('');
+      $('copyResult').innerHTML = `
+        <div class="result-banner error">
+          <span class="result-icon">⚠</span>
+          <span>Copied ${filesMsg}${sizeMsg}, but <b>verification failed</b> — do NOT erase the card.</span>
+        </div>
+        <div class="mismatch-banner">
+          These files did not match the card:
+          <ul>${list}</ul>
+          Try importing again into a new folder name.
+        </div>`;
+      return;
+    }
+
+    const verifiedNote = s.verified === true
+      ? '<br><span style="font-size:12.5px; opacity:0.9;">✓ Verified — every file re-read and matched by checksum. Safe to erase the card.</span>'
+      : '<br><span style="font-size:12.5px; opacity:0.75;">Not verified (verification was turned off).</span>';
+
+    $('copyResult').innerHTML = `
+      <div class="result-banner success">
+        <span class="result-icon">✓</span>
+        <span>Copied ${filesMsg}${sizeMsg} to <b>${esc(s.target_display || '')}</b>${verifiedNote}</span>
+      </div>`;
+    $('postCopyActions').style.display = 'flex';
+  }
+}
+
+function copyAnotherSelection() {
+  $('copyProgress').innerHTML = '';
+  $('copyResult').innerHTML = '';
+  $('postCopyActions').style.display = 'none';
+  clearSelection();
+  $('subfolder').value = todayStamp();
+  updateCopyButtonState();
+}
+
+scan();
+startAutoScan();
+</script>
+</body>
+</html>
